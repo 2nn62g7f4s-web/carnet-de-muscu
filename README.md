@@ -1,4 +1,4 @@
-# Carnet de muscu
+# MUSCUL
 
 Carnet d'entraînement partagé entre quelques athlètes, utilisable hors connexion.
 

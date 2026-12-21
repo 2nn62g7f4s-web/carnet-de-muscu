@@ -24,7 +24,7 @@ html.entree #app,html.entree #nav{animation:i-entree .55s .3s cubic-bezier(.2,.9
 @keyframes i-ressort{0%,82%{opacity:0;transform:translate(0,0) rotate(0)}84%{opacity:1}94%{transform:translate(36px,-40px) rotate(200deg)}100%{opacity:1;transform:translate(44px,0) rotate(280deg)}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.append(st);
   const d = document.createElement('div'); d.id = 'intro'; d.setAttribute('aria-hidden', 'true');
-  d.innerHTML = `<div class="sc"><svg viewBox="0 0 200 190">
+  d.innerHTML = `<div class="sc"><svg viewBox="0 25 200 190">
 <g class="nomg"><text x="100" y="116" text-anchor="middle" textLength="40" lengthAdjust="spacingAndGlyphs" style="font:700 11.6px 'Barlow Condensed','Arial Narrow',sans-serif;fill:#f3f2ef">MUSCUL</text></g>
 <rect class="rideau" x="10" y="96.4" width="180" height="27.6" fill="#0b0b0b"/>
 <g class="reste"><line x1="30" y1="170" x2="170" y2="170" stroke="#3a3a3a" stroke-width="2"/>
