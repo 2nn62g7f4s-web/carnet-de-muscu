@@ -103,7 +103,7 @@ async function photo(file) { // réduit puis envoie l'image
 const src = id => photosLoc[id] || (/^loc/.test(id) ? '' : nuage.image(id));
 
 /* ================= Calculs ================= */
-const vol = s => s.exos.reduce((t, x) => t + x.sets.reduce((a, r) => a + (EX[x.id]?.mode === 'temps' ? 0 : r.k * r.r * (EX[x.id]?.vf || 1)), 0), 0);
+const vol = s => s.exos.reduce((t, x) => t + x.sets.reduce((a, r) => a + (EX[x.id]?.mode === 'temps' || EX[x.id]?.aide ? 0 : r.k * r.r * (EX[x.id]?.vf || 1)), 0), 0);
 const demi = l => l.reduce((a, s) => a + (s.c ? .5 : 1), 0); // gauche + droite = une série
 const nbs = s => Math.ceil(s.exos.reduce((t, x) => t + demi(x.sets), 0));
 const nS = x => Math.ceil(demi(x.sets));
@@ -114,7 +114,7 @@ const norme = m => { const x = Math.max(1, ...Object.values(m)); return Object.f
 function fatigue() { const f = {}, now = Date.now(); for (const s of seances()) { const h = (now - s.ts) / 36e5; if (h > 72) break; const m = parMuscle(s.exos); for (const k in m) f[k] = (f[k] || 0) + m[k] * (1 - h / 72) / 6; } for (const k in f) f[k] = Math.min(1, f[k]); return f; }
 function histo(id, u, avant = Infinity) { return seances(u).filter(s => s.ts < avant).flatMap(s => s.exos.filter(x => x.id === id && x.sets.length).map(x => ({ ts: s.ts, sid: s.id, f: s.f || 1, sets: x.sets }))); }
 function meilleur(h) { let k = 0, r = 0, m = 0; for (const x of h) for (const s of x.sets) { k = Math.max(k, s.k); r = Math.max(r, s.r); m = Math.max(m, rm1(s.k, s.r)); } return { k, r, m }; }
-const txt = (id, s) => { const m = EX[id].mode; return m === 'temps' ? s.r + ' s' : m === 'corps' ? (s.k ? `+${nf(s.k, 2)} kg × ${s.r}` : s.r + ' reps') : `${nf(s.k, 2)} kg × ${s.r}`; };
+const txt = (id, s) => { const m = EX[id].mode; return m === 'temps' ? s.r + ' s' : EX[id].aide ? `aide ${nf(s.k, 2)} kg × ${s.r}` : m === 'corps' ? (s.k ? `+${nf(s.k, 2)} kg × ${s.r}` : s.r + ' reps') : `${nf(s.k, 2)} kg × ${s.r}`; };
 const series = (id, l) => l.some(s => s.c) ? [['G', 'Gauche'], ['D', 'Droite']].map(([c, n]) => [n, l.filter(s => s.c === c)]).filter(x => x[1].length).map(([n, q]) => `${n} : ${q.map(s => txt(id, s)).join(', ')}`).join('<br>') : l.map(s => txt(id, s)).join(', ');
 function ecart(id, l) { // déséquilibre entre les côtés, à nombre de séries égal
   const [g, d] = ['G', 'D'].map(c => l.filter(s => s.c === c)); if (!g.length || g.length !== d.length) return '';
@@ -124,7 +124,8 @@ function ecart(id, l) { // déséquilibre entre les côtés, à nombre de série
 const top1 = (id, sets) => [...sets].sort((a, b) => b.k - a.k || b.r - a.r)[0];
 function records(s) { // [{ id, v, t }] : v = nouvelle marque, t = l'ancienne ; rien pour un premier essai
   return s.exos.filter(x => x.sets.length && EX[x.id]).flatMap(x => {
-    const h = histo(x.id, s.u, s.ts); if (!h.length) return []; const a = meilleur(h), b = meilleur([x]), m = EX[x.id].mode, u = m === 'temps' ? 's' : 'reps', reps = (l, k) => Math.max(0, ...l.flatMap(y => y.sets).filter(y => y.k === k).map(y => y.r));
+    const h = histo(x.id, s.u, s.ts); if (!h.length) return [];
+    if (EX[x.id].aide) { const mn = l => Math.min(...l.flatMap(y => y.sets).map(y => y.k)), a = mn(h), b = mn([x]); return b < a ? [{ id: x.id, v: `aide ${nf(b, 2)} kg`, t: `aide ${nf(a, 2)} kg` }] : []; } const a = meilleur(h), b = meilleur([x]), m = EX[x.id].mode, u = m === 'temps' ? 's' : 'reps', reps = (l, k) => Math.max(0, ...l.flatMap(y => y.sets).filter(y => y.k === k).map(y => y.r));
     if (b.k > a.k) return [{ id: x.id, v: `${nf(b.k, 2)} kg`, t: a.k ? `${nf(a.k, 2)} kg` : 'sans charge' }];
     if (b.k && b.k === a.k) { const n = reps([x], b.k), v = reps(h, b.k); return n > v ? [{ id: x.id, v: `${nf(b.k, 2)} kg × ${n}`, t: `${v} reps` }] : []; }
     return !b.k && m !== 'kg' && b.r > reps(h, 0) && b.r >= a.r ? [{ id: x.id, v: `${b.r} ${u}`, t: `${a.r} ${u}` }] : [];
@@ -160,14 +161,14 @@ function nettoyer(w) { // remplace les exercices que l'athlète ne veut plus voi
 }
 const commun = (a, b) => a.filter(m => b.includes(m)).length;
 const proche = (a, b) => 3 * commun(a.prim, b.prim) + 2 * (a.prim[0] === b.prim[0]) + commun(a.sec, b.sec) * .5 + (a.poly === b.poly) * 1.5 + (a.mode === b.mode) * .5 + (!!a.uni === !!b.uni) * .3;
-function remplacants(id, pris = []) { const e = EX[id]; return EXOS.filter(x => x.id !== id && !exclu(x.id) && !pris.includes(x.id) && commun(x.prim, e.prim)).sort((a, b) => dispo(b) - dispo(a) || proche(b, e) + 1.5 * !!avis(b.id).fav - proche(a, e) - 1.5 * !!avis(a.id).fav); }
+function remplacants(id, pris = []) { const e = EX[id]; return BASES.filter(x => x.id !== id && x.id !== EX[id].base && !exclu(x.id) && !pris.includes(x.id) && commun(x.prim, e.prim)).sort((a, b) => dispo(b) - dispo(a) || proche(b, e) + 1.5 * !!avis(b.id).fav - proche(a, e) - 1.5 * !!avis(a.id).fav); }
 const ligne = (id, n = 3) => ({ id, n, reps: EX[id].reps, kg: null, repos: profil().repos || EX[id].repos });
 function adapter(w) { const l = []; for (const x of w.exos) { if (dispo(EX[x.id])) { l.push({ ...x }); continue; } const r = remplacants(x.id, [...l, ...w.exos].map(y => y.id)).find(dispo); if (r) l.push({ ...ligne(r.id, x.n) }); } return { ...w, exos: l }; }
 const ZONES = { auto: Object.keys(MUSCLES), haut: ['pecs', 'dos', 'epaules', 'biceps', 'triceps', 'traps'], bas: ['quads', 'fessiers', 'ischios', 'mollets', 'lombaires'], full: Object.keys(MUSCLES) };
 function generer(zone, nb) {
   const f = fatigue(), pris = [], vus = {}, z = zone === 'sel' ? U.mus : ZONES[zone];
   while (pris.length < nb) {
-    const c = EXOS.filter(e => dispo(e) && !exclu(e.id) && !pris.includes(e) && z.includes(e.prim[0])).map(e => [e, -4 * Math.max(...e.prim.map(m => zone === 'sel' ? 0 : zone === 'full' ? (f[m] || 0) / 2 : f[m] || 0)) - 1.6 * e.prim.reduce((a, m) => a + (vus[m] || 0), 0) + (pris.length < nb / 2 ? e.poly * 1.5 : 0) - (['mollets', 'avant', 'lombaires'].includes(e.prim[0]) && pris.length < 3 ? 2 : 0) - (e.mat.length || sansRien() ? 0 : 1) + (avis(e.id).fav ? 1.2 : 0) + Math.random() * .9]).sort((a, b) => b[1] - a[1])[0];
+    const c = BASES.filter(e => dispo(e) && !exclu(e.id) && !pris.includes(e) && z.includes(e.prim[0])).map(e => [e, -4 * Math.max(...e.prim.map(m => zone === 'sel' ? 0 : zone === 'full' ? (f[m] || 0) / 2 : f[m] || 0)) - 1.6 * e.prim.reduce((a, m) => a + (vus[m] || 0), 0) + (pris.length < nb / 2 ? e.poly * 1.5 : 0) - (['mollets', 'avant', 'lombaires'].includes(e.prim[0]) && pris.length < 3 ? 2 : 0) - (e.mat.length || sansRien() ? 0 : 1) + (avis(e.id).fav ? 1.2 : 0) + Math.random() * .9]).sort((a, b) => b[1] - a[1])[0];
     if (!c) break; pris.push(c[0]); c[0].prim.forEach(m => vus[m] = (vus[m] || 0) + 1);
   }
   pris.sort((a, b) => b.poly - a.poly);
@@ -183,7 +184,7 @@ function tenir(base, repos, cible) {
     series(1);
     const m = {}; base.forEach(x => EX[x.id].prim.forEach(k => m[k] = (m[k] || 0) + x.n));
     while (l.length < base.length + 2) { // encore du temps : un exercice de plus pour les mêmes muscles
-      const e = EXOS.filter(e => dispo(e) && !exclu(e.id) && m[e.prim[0]] && !l.some(x => x.id === e.id)).sort((a, b) => m[b.prim[0]] - m[a.prim[0]] || a.poly - b.poly || !!b.mat.length - !!a.mat.length)[0];
+      const e = BASES.filter(e => dispo(e) && !exclu(e.id) && m[e.prim[0]] && !l.some(x => x.id === e.id)).sort((a, b) => m[b.prim[0]] - m[a.prim[0]] || a.poly - b.poly || !!b.mat.length - !!a.mat.length)[0];
       if (!e) break; const x = { ...ligne(e.id), repos, plus: 1 }, k = Math.round((cible - tTotal(l)) / tSerie(x)); if (k < 2) break; x.n = Math.min(4, k); l.push(x); e.prim.forEach(p => m[p] = (m[p] || 1) / 3);
     }
     series(2);
@@ -271,7 +272,7 @@ document.addEventListener('click', e => { if (Date.now() < clicMort) { e.stopPro
 const V = {
   accueil() {
     const mien = seances(), cette = mien.filter(s => s.ts > Date.now() - 7 * J), f = norme(parMuscle(cette.flatMap(s => s.exos)));
-    const autres = Object.keys(D.ath), tout = tri(autres.filter(u => !U.qui || U.qui === u).flatMap(u => [...seances(u).map(s => ({ ...s, u })), ...posts(u).map(p => ({ ...p, u, msg: 1 }))]));
+    const autres = Object.keys(D.ath), tout = tri(autres.filter(u => !U.qui || U.qui === u).flatMap(u => [...seances(u).filter(s => !s.imp).map(s => ({ ...s, u })), ...posts(u).map(p => ({ ...p, u, msg: 1 }))]));
     return disposer('accueil', {
       titre: `<h1>Salut ${esc(nom(D.me))}</h1>`, avatar: btn('tab', av(D.me), '', 'profil', 'aria-label="Mon profil"'), carte: carte(f),
       compteur: `<p class="n" style="white-space:nowrap"><b class="n" style="font-size:40px">${cette.length}</b> <span style="font-size:18px">${cette.length > 1 ? 'séances' : 'séance'}</span></p><p class="mut">/7 jours</p>`,
@@ -483,11 +484,11 @@ function vSeance() {
     chrono: `<div class="chrono" id="chrono" role="timer">${hms(ecoule())}</div><p class="mut pt">${sess.t0 ? `${fini} sur ${sess.exos.length} exercices terminés` : 'En pause'}</p>`,
     pause: btn('pause', sess.t0 ? I.pause + 'Pause' : I.play + 'Reprendre', 'b l', '', 'style="padding:0 6px"'),
     avancee: `<div class="dots">${sess.exos.map((y, i) => btn('aller', '<i></i>', y.sets.every(s => s.ok) ? 'fini' : '', i, `aria-label="Exercice ${i + 1} : ${EX[y.id].nom}" ${i === sess.i ? 'aria-current="step"' : ''}`)).join('')}</div>`,
-    exercice: `<div class="row sp"><h1 class="g1" style="font-size:30px">${e.nom}</h1></div><div class="chips" style="margin-top:10px">${btn('swap', I.swap + 'Remplacer', 'c row', 'sess ' + sess.i)}${btn('ordre', I.liste + 'Programme', 'c row')}${a.note ? '' : btn('notex', I.edit + 'Note', 'c row', x.id)}</div>${noteEx(x.id)}`,
+    exercice: `<div class="row sp"><h1 class="g1" style="font-size:30px">${e.nom}</h1></div><div class="chips" style="margin-top:10px">${btn('swap', I.swap + 'Remplacer', 'c row', 'sess ' + sess.i)}${btn('ordre', I.liste + 'Programme', 'c row')}${a.note ? '' : btn('notex', I.edit + 'Note', 'c row', x.id)}</div>${chipsPrise(x.id, 'prise', sess.i)}${noteEx(x.id)}`,
     schema: schema(x.id, 1),
-    derniere: `<div class="pt">${h.length ? `<p class="mut">Dernière fois</p>${h[0].sets.some(s => s.c) ? `<p>${series(x.id, h[0].sets.slice(0, 6))}</p>` : h[0].sets.slice(0, 5).map(s => `<p>${txt(x.id, s)}</p>`).join('')}<p style="margin-top:6px"><span class="mut">Record</span> ${b.k ? nf(b.k, 2) + ' kg' : b.r + (e.mode === 'temps' ? ' s' : ' reps')}</p>` : `<p class="mut">Première fois sur cet exercice. ${e.mode === 'temps' ? 'Choisis une durée tenable.' : e.mode === 'corps' ? 'Soigne le geste avant tout.' : 'Choisis une charge confortable.'}</p>`}</div>`,
+    derniere: `<div class="pt">${h.length ? `<p class="mut">Dernière fois</p>${h[0].sets.some(s => s.c) ? `<p>${series(x.id, h[0].sets.slice(0, 6))}</p>` : h[0].sets.slice(0, 5).map(s => `<p>${txt(x.id, s)}</p>`).join('')}<p style="margin-top:6px"><span class="mut">Record</span> ${e.aide ? 'aide ' + nf(Math.min(...h.flatMap(y => y.sets).map(y => y.k)), 2) + ' kg' : b.k ? nf(b.k, 2) + ' kg' : b.r + (e.mode === 'temps' ? ' s' : ' reps')}</p>` : `<p class="mut">Première fois sur cet exercice. ${e.mode === 'temps' ? 'Choisis une durée tenable.' : e.mode === 'corps' ? 'Soigne le geste avant tout.' : 'Choisis une charge confortable.'}</p>`}</div>`,
     series: `<details class="pt" style="margin-bottom:8px"><summary style="min-height:40px;display:flex;align-items:center;font-weight:600;cursor:pointer">Consignes</summary>${e.cues.map(c => `<p>${c}</p>`).join('')}</details>
-    ${e.uni ? '<p class="pt mut" style="margin-bottom:6px">G puis D : le repos démarre quand les deux côtés sont faits.</p>' : ''}${e.mode === 'temps' ? minuteur(x) : ''}<div class="set mut pt ${poids ? '' : 'un'}" style="padding:0"><span></span>${poids ? `<span style="text-align:center">${e.mode === 'corps' ? 'Lest, kg' : e.vf > 1 ? 'Kg par haltère' : 'Kg'}</span>` : ''}<span style="text-align:center">${e.mode === 'temps' ? 'Secondes' : 'Répétitions'}</span><span></span></div>
+    ${e.uni ? '<p class="pt mut" style="margin-bottom:6px">G puis D : le repos démarre quand les deux côtés sont faits.</p>' : ''}${e.mode === 'temps' ? minuteur(x) : ''}<div class="set mut pt ${poids ? '' : 'un'}" style="padding:0"><span></span>${poids ? `<span style="text-align:center">${e.aide ? 'Aide, kg' : e.mode === 'corps' ? 'Lest, kg' : e.vf > 1 ? 'Kg par haltère' : 'Kg'}</span>` : ''}<span style="text-align:center">${e.mode === 'temps' ? 'Secondes' : 'Répétitions'}</span><span></span></div>
     ${x.sets.map((s, i) => `<div class="set ${s.ok ? 'fait' : ''} ${poids ? '' : 'un'}"><span class="num">${s.c ? `${(i >> 1) + 1}<small>${s.c}</small>` : i + 1}</span>${poids ? step(i, 'k', s.k, 1, 'kilos') : ''}${step(i, 'r', s.r, e.mode === 'temps' ? 5 : 1, e.mode === 'temps' ? 'secondes' : 'répétitions')}${btn('valide', I.ok, 'ok', i, `aria-label="Valider la série ${s.c ? `${(i >> 1) + 1} ${s.c === 'G' ? 'gauche' : 'droite'}` : i + 1}" aria-pressed="${!!s.ok}"`)}</div>`).join('')}
     <div class="row" style="margin:8px 0 14px">${btn('serie+', I.plus + 'Série', 'b')}${nS(x) > 1 ? btn('serie-', 'Retirer la dernière', 'b') : ''}</div><div id="disq">${aOutil(e, 'barre') ? disques(dernier.k) : ''}</div>
     <div class="avis row"><span class="mut pt g1">Ressenti</span>${[[-1, 'flamme', 'Trop dur'], [0, 'ok', 'Bien dosé'], [1, 'plume', 'Trop facile']].map(([v, ic, t]) => btn('avis', I[ic], 'ib', v, `aria-label="${t}" title="${t}" aria-pressed="${v === dn}"`)).join('')}<i></i>${btn('favex', I.star, 'ib ' + (a.fav ? 'on' : ''), x.id, `aria-label="Exercice favori" title="Favori" aria-pressed="${!!a.fav}"`)}${btn('nonex', I.non, 'ib', x.id, `aria-label="Ne plus me le proposer" title="Ne plus me le proposer" aria-pressed="${!!a.non}"`)}</div>`,
@@ -514,6 +515,62 @@ const dureeA = f => f.w.exos.length ? Math.max(5, Math.round(tTotal(f.w.exos.map
 const gardeA = f => ls.set('apres', { w: f.w, jour: f.jour, heure: f.heure, dur: f.dur });
 function nouvelleA(w) { const f = { w: { nom: w?.nom || 'Ma séance', src: w?.id || '', mod: 1, exos: (w?.exos || []).map(posteA) }, dur: '' }, d = new Date(Date.now() - dureeA(f) * 6e4); d.setMinutes(Math.floor(d.getMinutes() / 5) * 5); return { ...f, jour: isoJour(d), heure: d.toTimeString().slice(0, 5) }; }
 function deposer(s, id) { ls.set('attente', [...(ls.get('attente') || []), { ...s, id }]); appliquer(chemin.sea(id), s); envoyer(); }
+/* ---------- Import depuis Hevy (export CSV) : séances rangées dans l'historique, jamais dans le fil ---------- */
+const HEVY = {
+  'Curl Biceps (Haltère)': 'curl_halteres', 'Élévation Latérale (Haltère)': 'elev_laterales', 'Élévation Frontale (Haltère)': 'elev_frontale',
+  'Presse à Cuisses Horizontal': 'presse_horiz', 'Presse à Cuisses Horizontale': 'presse_horiz', 'Presse à Cuisses': 'presse',
+  'Extension Triceps Corde': 'ext_poulie', 'Extension Triceps Poulie Haute': 'ext_poulie',
+  'Développé Couché Incliné (Haltère)': 'di_halteres', 'Développé Couché (Haltère)': 'dc_halteres', 'Développé Couché Décliné (Machine)': 'dd_machine',
+  'Rowing Poulie Assis': 'tirage_horizontal', 'Rowing Poulie Assis - Prise Large': 'tirage_horizontal_large', 'Rowing Assis (Machine)': 'rowing_machine',
+  'Tirage Poitrine (Poulie)': 'tirage_vertical', 'Tirage Poitrine - Prise Serrée (Poulie)': 'tirage_vertical_serree', 'Tirage Poitrine (Machine)': 'tirage_machine', 'Tirage Machine Convergente': 'tirage_machine', 'Tirage Poitrine Bras Tendus (Poulie)': 'pullover_poulie',
+  'Tractions': 'tractions', 'Traction (Assistée)': 'tractions_ass', 'Muscle Up': 'muscle_up',
+  'Presse Mollets (Machine)': 'presse_mollets', 'Extension Mollets Debout (Machine)': 'mollets_machine', 'Extension Mollets Debout (Haltère)': ['mollets', .5], 'Extension Mollet Debout Une Jambe': 'mollets_pdc', 'Extension Mollets Assis': 'mollets_assis',
+  'Pompes Inclinées': 'pompes_inclinees', 'Pompes': 'pompes', 'Extension Dos (Hyperextension Lestée)': 'ext_lombaires', 'Extension Dos (Hyperextension)': 'ext_lombaires',
+  'Adduction Hanche': 'adduction', 'Adduction Hanche (Machine)': 'adduction', 'Abduction Hanche': 'abduction', 'Abduction Hanche (Machine)': 'abduction',
+  'Butterfly (Pec Deck)': 'butterfly', 'Écartés Poulie': 'ecarte_poulie', 'Chest Press (Machine)': 'presse_pecs', 'Chest Press Convergent (Machine)': 'presse_conv',
+  'Relevé de Genoux Suspendu': 'releve_genoux', 'Relevé de Jambes Suspendu': 'releve_jambes', 'Fentes Sautées': 'fentes_sautees', 'Fentes (Haltère)': 'fentes', 'Fentes': 'fentes_pdc',
+  'Presse Épaules Assis (Machine)': 'dev_epaules_machine', 'Développé Épaules Assis (Machine)': 'dev_epaules_machine', 'Shoulder Press (Machine Plates)': 'dev_epaules_machine', 'Presse Épaules (Haltère)': 'dev_epaules', 'Développé Militaire (Haltère)': 'dev_militaire_hal',
+  'Squat sumo': 'squat_sumo', 'Squat Sumo (Barre)': 'squat_sumo', 'Crunch (Machine)': 'crunch_machine', 'Squat (Machine)': 'squat_machine', 'Jump Squat': 'squat_saute', 'Split Squat Bulgare': 'fente_bulgare',
+  'Squat (Haltère)': 'goblet', 'Squat (Barre)': 'squat', 'Squat (Poids du Corps)': 'squat_pdc', 'Squat Une Jambe': 'pistol',
+  'Rowing Bilatéral Incliné sur Poitrine (Haltère)': 'rowing_incline', 'Rowing Penché (Haltère)': 'rowing_haltere', 'Rowing Bas (Suspension)': 'rowing_inverse',
+  'Curl Poignets Paumes vers le Haut Assis': 'curl_poignets', 'Curl Pupitre (Barre)': 'curl_pupitre', 'Oiseau (Machine)': 'oiseau_machine', 'Oiseau (Haltère)': 'oiseau_halteres', 'Shrug (Haltère)': 'shrug',
+  'L-Sit Hold': 'l_sit', 'Jumping Jack': 'jumping_jack', 'Leg Curl Assis': 'leg_curl_assis', 'Soulevé de Terre (Haltère)': 'sdt_halteres', 'Relevé de Bassin (Barre)': 'hip_thrust',
+  'Dips Anneaux': 'dips', 'Dips Torse': 'dips', 'Dips Banc': 'dips_chaise', 'Dips sur Banc': 'dips_chaise',
+  'Course à pied': 'ECH', 'Course à pieds': 'ECH'
+};
+function lireCsv(t) { // gère guillemets, virgules et retours à la ligne dans les champs
+  const l = [], c = []; let f = '', q = false;
+  for (let i = 0; i < t.length; i++) { const x = t[i];
+    if (q) { if (x === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += x; }
+    else if (x === '"') q = true; else if (x === ',') { c.push(f); f = ''; } else if (x === '\n' || x === '\r') { if (x === '\r' && t[i + 1] === '\n') i++; c.push(f); f = ''; if (c.some(v => v !== '')) l.push(c.splice(0)); else c.length = 0; } else f += x; }
+  if (f || c.length) { c.push(f); l.push(c); }
+  const [h, ...r] = l; return r.map(v => Object.fromEntries(h.map((k, i) => [k.trim(), (v[i] ?? '').trim()])));
+}
+const MOIS = { janv: 0, jan: 0, 'févr': 1, fev: 1, feb: 1, mars: 2, mar: 2, avr: 3, apr: 3, mai: 4, may: 4, juin: 5, jun: 5, juil: 6, jul: 6, 'août': 7, aout: 7, aug: 7, sept: 8, sep: 8, oct: 9, nov: 10, 'déc': 11, dec: 11 };
+function dateHevy(s) { const m = s.match(/^(\d{1,2}) ([^\s.\d]+)\.? (\d{4}),? (\d{1,2}):(\d{2})/); if (!m || MOIS[m[2].toLowerCase()] == null) { const t = Date.parse(s); return isFinite(t) ? t : NaN; } return new Date(+m[3], MOIS[m[2].toLowerCase()], +m[1], +m[4], +m[5]).getTime(); }
+function lireHevy(t) {
+  const lignes = lireCsv(t.replace(/^\uFEFF/, '')); if (!lignes.length || !('exercise_title' in lignes[0]) || !('start_time' in lignes[0])) throw new Error('fichier');
+  const par = new Map(), inconnus = {}; let series = 0;
+  for (const r of lignes) { if (!par.has(r.start_time)) par.set(r.start_time, []); par.get(r.start_time).push(r); }
+  const res = [];
+  for (const [deb, l] of par) {
+    const ts = dateHevy(deb), fin = dateHevy(l[0].end_time); if (!isFinite(ts)) continue;
+    const exos = [], notes = []; let ech = 0;
+    for (const r of l) {
+      const m = HEVY[r.exercise_title], n = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
+      if (m === 'ECH') { ech += n(r.duration_seconds) || 300; continue; }
+      if (!m) { inconnus[r.exercise_title] = (inconnus[r.exercise_title] || 0) + 1; continue; }
+      const [id, f] = Array.isArray(m) ? m : [m, 1], e = EX[id], rr = e.mode === 'temps' ? n(r.duration_seconds) || n(r.reps) : n(r.reps); if (rr <= 0) continue;
+      let x = exos.at(-1); if (!x || x.id !== id || x.t !== r.exercise_title) { x = { id, t: r.exercise_title, sets: [] }; exos.push(x); if (r.exercise_notes) notes.push(`${e.nom} : ${r.exercise_notes}`); }
+      x.sets.push({ k: Math.round(n(r.weight_kg) * f * 100) / 100, r: Math.round(rr) }); series++;
+    }
+    if (!exos.length) continue;
+    const m = parMuscle(exos.map(x => ({ id: x.id, sets: x.sets }))), top = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => MUSCLES[k]);
+    res.push({ id: 'hv' + ts.toString(36), v: { u: D.me, ts, nom: top.map((x, i) => i ? x.toLowerCase() : x).join(' et '), src: '', dur: Math.max(60, Math.round(((isFinite(fin) ? fin : ts) - ts) / 1000)), ...(ech >= 30 ? { ech: { nom: 'Course à pied', s: ech } } : {}), exos: exos.map(({ id, sets }) => ({ id, sets })), mot: notes.join('\n'), photo: '', imp: 1 } });
+  }
+  return { res: res.sort((a, b) => a.v.ts - b.v.ts), inconnus, series, deja: res.filter(x => seances().some(s => s.id === x.id)).length };
+}
+window.ouvrirHevy = () => ouvrir('hevy', {});
 function terminer() {
   const exos = sess.exos.map(x => ({ id: x.id, ...(x.o ? { o: x.o } : {}), sets: x.sets.filter(s => s.ok).map(s => ({ k: s.k, r: s.r, ...(s.c ? { c: s.c } : {}) })) })).filter(x => x.sets.length);
   if (!exos.length) return toast('Valide au moins une série avant de terminer');
@@ -544,11 +601,12 @@ const lignes = s => `<ul class="li">${s.exos.map(x => `<li style="padding:11px 0
 const effectif = i => { const { w, rep = 0, dif = 'normal' } = feuille.retour, x = regler(w, rep, dif)[i]; return { x, kg: poste(x).sets[0].k }; };
 function reglages(i) {
   const { x, kg } = effectif(i), e = EX[x.id], t = e.mode === 'temps', c = (k, n, v, p, l = '') => `<div><span class="pt">${n}</span><div class="step">${btn('regl', '−', '', k + ' -' + p, `aria-label="${n}, moins"`)}<input id="x-${k}" data-x="${k}" inputmode="decimal" value="${v}" aria-label="${n}">${btn('regl', '+', '', k + ' ' + p, `aria-label="${n}, plus"`)}</div>${l}</div>`;
-  return `<div class="regl">${c('n', e.uni ? 'Séries par côté' : 'Séries', x.n, 1)}${c('reps', t ? 'Secondes' : 'Répétitions', x.reps, t ? 5 : 1)}${t ? '' : c('kg', e.mode === 'corps' ? 'Lest, en kg' : e.vf > 1 ? 'Kg par haltère' : 'Charge, en kg', nf(kg, 2).replace(/\s/g, ''), 1)}${c('repos', 'Repos, en secondes', x.repos, 15)}</div>${!t && x.kg == null ? `<p class="mut pt" style="margin-top:6px">${histo(x.id).length ? 'Charge reprise de ta dernière séance.' : 'Première fois : choisis ta charge, ou règle-la pendant la séance.'}</p>` : ''}
-    <div class="chips" style="margin:12px 0 16px">${btn('swapx', I.swap + 'Remplacer', 'c row', i)}${btn('otex', I.bin + 'Retirer', 'c row', i)}</div>`;
+  return `<div class="regl">${c('n', e.uni ? 'Séries par côté' : 'Séries', x.n, 1)}${c('reps', t ? 'Secondes' : 'Répétitions', x.reps, t ? 5 : 1)}${t ? '' : c('kg', e.aide ? 'Aide, en kg' : e.mode === 'corps' ? 'Lest, en kg' : e.vf > 1 ? 'Kg par haltère' : 'Charge, en kg', nf(kg, 2).replace(/\s/g, ''), 1)}${c('repos', 'Repos, en secondes', x.repos, 15)}</div>${!t && x.kg == null ? `<p class="mut pt" style="margin-top:6px">${histo(x.id).length ? 'Charge reprise de ta dernière séance.' : 'Première fois : choisis ta charge, ou règle-la pendant la séance.'}</p>` : ''}
+    ${chipsPrise(x.id, 'prisew', i)}<div class="chips" style="margin:12px 0 16px">${btn('swapx', I.swap + 'Remplacer', 'c row', i)}${btn('otex', I.bin + 'Retirer', 'c row', i)}</div>`;
 }
 const fixer = (i, k, v) => { const { w } = feuille.retour, x = w.exos[i]; if (k === 'reps') delete x.rs; x[k] = k === 'kg' ? Math.max(0, v) : k === 'n' ? Math.min(12, Math.max(1, Math.round(v))) : k === 'repos' ? Math.min(600, Math.max(0, Math.round(v))) : Math.max(1, Math.round(v)); x[{ n: 'nf', reps: 'rf', kg: 'kf', repos: 'pf' }[k]] = 1; w.mod = 1; };
 /* ---------- Feuilles ---------- */
+const chipsPrise = (id, a, v) => EX[id].prises ? `<div class="chips row" style="margin-top:8px"><span class="mut pt">Prise</span>${EX[id].prises.map(p => btn(a, prise(p), 'c', v + ' ' + p, `aria-pressed="${p === id}"`)).join('')}</div>` : '';
 const noteEx = id => { const n = avis(id).note; return n ? `<div class="retenu row noteex"><p class="g1">${esc(n)}</p>${btn('notex', I.edit, 'ib', id, 'aria-label="Modifier la note"')}</div>` : ''; };
 const puces = id => `<div class="chips">${btn('favex', I.star + 'Favori', 'c row', id, `aria-pressed="${!!avis(id).fav}"`)}${btn('nonex', I.x + 'Ne plus me le proposer', 'c row', id, `aria-pressed="${exclu(id)}"`)}</div>`;
 const poignee = (x, i) => `<button class="ib poig" aria-label="Déplacer ${EX[x.id].nom}, position ${i + 1}. Flèches haut et bas au clavier">${I.poig}</button>`;
@@ -557,8 +615,8 @@ const F = {
   apres(f) { // séance déjà faite, saisie à la main
     const st = (i, j, c, v, l, p = 1) => `<div class="step">${btn('apas', '−', '', `${i} ${j} ${c} -${p}`, `aria-label="Moins de ${l}"`)}<input data-w="${i} ${j} ${c}" inputmode="decimal" value="${nf(v, 2).replace(/\s/g, '')}" aria-label="${l}, série ${j + 1}">${btn('apas', '+', '', `${i} ${j} ${c} ${p}`, `aria-label="Plus de ${l}"`)}</div>`;
     return tete('Séance déjà faite') + `<div class="col"><label>Nom<input data-n="nom" maxlength="60" value="${esc(f.w.nom)}"></label><div class="regl" style="margin:0"><label>Jour<input type="date" data-n="jour" max="${isoJour(Date.now())}" value="${f.jour}"></label><label>Début<input type="time" data-n="heure" value="${f.heure}"></label></div><label>Durée, en minutes<input data-n="dur" inputmode="numeric" value="${f.dur || ''}" placeholder="${dureeA(f)} (estimée)"></label></div>
-      ${f.w.exos.map((x, i) => { const e = EX[x.id], t = e.mode === 'temps', u = x.sets[0].c; return `<section class="aex"><div class="row">${schema(x.id)}<h3 class="g1">${e.nom}</h3>${btn('aote', I.bin, 'ib', i, `aria-label="Retirer ${e.nom}"`)}</div>${noteEx(x.id)}
-        <div class="set mut pt ${t ? 'un' : ''}" style="padding:6px 0 0"><span></span>${t ? '' : `<span style="text-align:center">${e.mode === 'corps' ? 'Lest, kg' : e.vf > 1 ? 'Kg par haltère' : 'Kg'}</span>`}<span style="text-align:center">${t ? 'Secondes' : 'Répétitions'}</span><span></span></div>
+      ${f.w.exos.map((x, i) => { const e = EX[x.id], t = e.mode === 'temps', u = x.sets[0].c; return `<section class="aex"><div class="row">${schema(x.id)}<h3 class="g1">${e.nom}</h3>${btn('aote', I.bin, 'ib', i, `aria-label="Retirer ${e.nom}"`)}</div>${chipsPrise(x.id, 'aprise', i)}${noteEx(x.id)}
+        <div class="set mut pt ${t ? 'un' : ''}" style="padding:6px 0 0"><span></span>${t ? '' : `<span style="text-align:center">${e.aide ? 'Aide, kg' : e.mode === 'corps' ? 'Lest, kg' : e.vf > 1 ? 'Kg par haltère' : 'Kg'}</span>`}<span style="text-align:center">${t ? 'Secondes' : 'Répétitions'}</span><span></span></div>
         ${x.sets.map((q, j) => `<div class="set ${t ? 'un' : ''}"><span class="num">${u ? `${(j >> 1) + 1}<small>${q.c}</small>` : j + 1}</span>${t ? '' : st(i, j, 'k', q.k, 'kilos')}${st(i, j, 'r', q.r, t ? 'secondes' : 'répétitions', t ? 5 : 1)}${nS(x) > 1 && q.c !== 'D' ? btn('aserie-', I.x, 'ib', i + ' ' + j, `aria-label="Retirer la série ${u ? (j >> 1) + 1 : j + 1}"`) : '<span></span>'}</div>`).join('')}
         <div class="row" style="margin-top:6px">${btn('aserie+', I.plus + 'Série', 'b', i)}${avis(x.id).note ? '' : btn('notex', I.edit + 'Note', 'b', x.id)}</div></section>`; }).join('')}
       <div class="col" style="margin-top:18px">${btn('biblio', I.plus + (f.w.exos.length ? 'Ajouter un exercice' : 'Choisir les exercices'), 'b l' + (f.w.exos.length ? '' : ' r'), 'apres')}${f.w.exos.length ? btn('apresok', 'Enregistrer la séance', 'b r l') + btn('apresvide', 'Tout effacer', 'lien') : ''}</div>`;
@@ -581,14 +639,14 @@ const F = {
     const q = U.recherche.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     return tete({ voir: 'Ajouter un exercice', apres: 'Exercices faits', seance: 'Ajouter à la séance' }[mode] || 'Exercices') + `<input id="rech" type="search" data-r value="${esc(U.recherche)}" placeholder="Rechercher" aria-label="Rechercher un exercice"><div class="chips" style="margin-top:10px">${btn('filtre', 'Tous', 'c', '', `aria-pressed="${!U.filtre}"`)}${Object.entries(MUSCLES).map(([k, v]) => btn('filtre', v, 'c', k, `aria-pressed="${U.filtre === k}"`)).join('')}</div>
       <label class="ck"><input type="checkbox" id="pdc" data-c="pdc" ${U.pdc ? 'checked' : ''}>Sans matériel seulement</label>${EXOS.some(e => avis(e.id).fav) ? `<label class="ck"><input type="checkbox" id="favs" data-c="favs" ${U.favs ? 'checked' : ''}>Mes favoris seulement</label>` : ''}${outils() ? `<label class="ck"><input type="checkbox" id="tousexos" data-c="tous" ${U.tousExos ? 'checked' : ''}>Montrer aussi ce qui demande un autre matériel</label>` : ''}
-      <ul class="li">${EXOS.filter(e => (!U.filtre || e.prim.includes(U.filtre)) && (U.tousExos || dispo(e)) && (!U.pdc || !e.mat.length) && !exclu(e.id) && (!U.favs || avis(e.id).fav) && e.nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q)).map(e => `<li class="row">${btn(mode ? 'prendre' : 'exo', `${schema(e.id)}<span class="g1"><b>${e.nom}</b><br><span class="mut pt">${e.prim.map(m => MUSCLES[m]).join(', ')}</span></span>${mode ? pris(e.id) ? `<span class="coche oui">${I.ok}</span>` : I.plus : I.right}`, 'it g1', e.id, multi ? `aria-pressed="${pris(e.id)}"` : '')}</li>`).join('') || '<li class="mut" style="padding:16px 0">Aucun exercice ne correspond.</li>'}</ul>${multi ? `<div class="pied">${btn('ferme', nb ? `Voir ma séance, ${pl(nb, 'exercice')}` : 'Revenir', 'b r l')}</div>` : ''}`;
+      <ul class="li">${BASES.filter(e => (!U.filtre || e.prim.includes(U.filtre)) && (U.tousExos || dispo(e)) && (!U.pdc || !e.mat.length) && !exclu(e.id) && (!U.favs || avis(e.id).fav) && e.nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q)).map(e => `<li class="row">${btn(mode ? 'prendre' : 'exo', `${schema(e.id)}<span class="g1"><b>${e.nom}</b><br><span class="mut pt">${e.prim.map(m => MUSCLES[m]).join(', ')}</span></span>${mode ? pris(e.id) ? `<span class="coche oui">${I.ok}</span>` : I.plus : I.right}`, 'it g1', e.id, multi ? `aria-pressed="${pris(e.id)}"` : '')}</li>`).join('') || '<li class="mut" style="padding:16px 0">Aucun exercice ne correspond.</li>'}</ul>${multi ? `<div class="pied">${btn('ferme', nb ? `Voir ma séance, ${pl(nb, 'exercice')}` : 'Revenir', 'b r l')}</div>` : ''}`;
   },
   exo({ id, i }) {
     const e = EX[id];
     return tete(e.nom) + schema(id, 1) + noteEx(id) + (i == null ? '' : reglages(i)) + `<p style="margin-top:6px"><b>Principaux :</b> ${e.prim.map(m => MUSCLES[m].toLowerCase()).join(', ')}</p>${e.sec.length ? `<p><b>Secondaires :</b> ${e.sec.map(m => MUSCLES[m].toLowerCase()).join(', ')}</p>` : ''}<p><b>Matériel :</b> ${nomMat(e).join(', ') || 'aucun'}</p><ul style="padding-left:20px">${e.cues.map(c => `<li>${c}</li>`).join('')}</ul>${carte({ ...Object.fromEntries(e.sec.map(m => [m, .3])), ...Object.fromEntries(e.prim.map(m => [m, 1])) })}${avis(id).note ? '' : `<div style="margin-top:14px">${btn('notex', I.edit + 'Ajouter une note', 'b l', id)}</div>`}<div style="margin-top:14px">${puces(id)}</div><div style="margin-top:14px">${btn('perf', 'Voir mes performances', 'b l', id)}</div>`;
   },
   perf({ id }) {
-    const h = histo(id), b = meilleur(h), e = EX[id], poids = b.k > 0 && e.mode !== 'temps', u = e.mode === 'temps' ? 's' : 'reps';
+    const h = histo(id), b = meilleur(h), e = EX[id], poids = b.k > 0 && e.mode !== 'temps' && !e.aide, u = e.mode === 'temps' ? 's' : 'reps';
     if (!h.length) return tete(e.nom) + '<p class="mut" style="padding:10px 0 20px">Pas encore de série enregistrée sur cet exercice.</p>';
     return tete(e.nom) + noteEx(id) + `<div class="w2" style="margin:8px 0 18px">${stat([...(poids ? [[nf(b.k, 2) + ' kg', 'charge max']] : [[b.r + ' ' + u, 'record']]), ...(b.m && e.mode === 'kg' ? [[nf(b.m, 0) + ' kg', 'max estimé sur 1 rep']] : []), [txt(id, top1(id, h[0].sets)), 'dernière fois'], [h.length, 'fois réalisé']])}</div><h3>${poids ? 'Charge la plus lourde par séance, en kg' : 'Meilleure série par séance, en ' + u}</h3>${courbe(h.map(x => [x.ts, poids ? Math.max(...x.sets.map(s => s.k)) : Math.max(...x.sets.map(s => s.r))]), poids ? 'kg' : u)}
       <ul class="li">${h.slice(0, 40).map(x => `<li style="padding:11px 0"><b>${quand(x.ts)}</b><p class="mut">${series(id, x.sets)}</p>${ecart(id, x.sets) ? `<p class="pt">${ecart(id, x.sets)}</p>` : ''}</li>`).join('')}</ul>${b.m && e.mode === 'kg' ? '<p class="mut pt" style="margin-top:10px">Le max sur une répétition est estimé avec la formule d’Epley, sur les séries de 12 reps ou moins.</p>' : ''}`;
@@ -599,7 +657,7 @@ const F = {
     return tete(esc(s.nom)) + `<p class="mut">${esc(nom(u))}, ${quand(s.ts)}${s.ech ? `<br>Échauffement : ${esc(s.ech.nom.toLowerCase())}, ${duree(s.ech.s)}` : ''}</p><div style="margin:14px 0">${stat([[duree(s.dur), 'durée'], [nbs(s), 'séries'], [tonnes(vol(s)), 'soulevés']])}</div>${carte(norme(parMuscle(s.exos)))}${r.map(x => `<p class="rec" style="display:flex;margin-top:8px">${I.med}${EX[x.id].nom} : ${x.t}</p>`).join('')}${lignes(s)}<div class="col" style="margin-top:16px">${btn('coms', I.bulle + (coms(id).length ? `Commentaires (${coms(id).length})` : 'Commenter'), 'b l', u + '/' + id)}${btn('refaire', I.play + 'Refaire cette séance', 'b l r', u + '/' + id)}${u === D.me ? `<label>Mot<textarea id="motmaj" maxlength="500">${esc(s.mot)}</textarea></label><div class="row">${btn('motsave', 'Enregistrer le mot', 'b g1', id)}${btn('supsea', I.bin + 'Supprimer', 'b', id)}</div>` : ''}</div>`;
   },
   athlete({ u }) {
-    const l = seances(u), ids = [...new Set(l.flatMap(s => s.exos.map(x => x.id)))].filter(i => EX[i]).map(i => [i, meilleur(histo(i, u))]).filter(x => x[1].k).sort((a, b) => b[1].k - a[1].k).slice(0, 8), m = parMuscle(l.filter(s => s.ts > Date.now() - 30 * J).flatMap(s => s.exos));
+    const l = seances(u), ids = [...new Set(l.flatMap(s => s.exos.map(x => x.id)))].filter(i => EX[i] && !EX[i].aide).map(i => [i, meilleur(histo(i, u))]).filter(x => x[1].k).sort((a, b) => b[1].k - a[1].k).slice(0, 8), m = parMuscle(l.filter(s => s.ts > Date.now() - 30 * J).flatMap(s => s.exos));
     return tete('') + enTete(u) + `<h3 style="margin-top:22px">Muscles travaillés sur 30 jours</h3>${carte(norme(m))}${ids.length ? `<h3 style="margin-top:18px">Meilleures charges</h3><ul class="li">${ids.map(([i, b]) => `<li class="row sp" style="padding:11px 0"><span>${EX[i].nom}</span><b class="n" style="font-size:22px">${nf(b.k, 2)} kg</b></li>`).join('')}</ul>` : ''}`;
   },
   fiche() {
@@ -640,6 +698,13 @@ const F = {
     return tete('Photos de suivi') + (l.length ? `<div class="cadre">${im(B0) || '<p class="attend">Chargement de la photo…</p>'}${l.length > 1 ? im(A0, `class="dessus" style="clip-path:inset(0 ${100 - coupe}% 0 0)"`) + `<i class="trait" style="left:${coupe}%"></i>` : ''}</div>${poses}${l.length > 1 ? `<input type="range" class="cur" id="coupe" min="0" max="100" value="${coupe}" aria-label="Comparer avant et après"><div class="row">${choix('a', A0)}${choix('b', B0)}</div>` : `<p class="mut pt" style="text-align:center;margin-top:8px">${maj1(nomMois(l[0]))}</p>`}` : `<div class="cadre vide"><p>Pas encore de photo dans cette pose.<br><br>Pour bien comparer ensuite, garde le même endroit, la même lumière et la même distance.</p></div>${poses}`)
       + `<div class="col" style="margin-top:14px">${notesPh()[p] ? `<div class="retenu"><div class="row sp"><b>Comment la prendre</b>${btn('noteph', I.edit, 'ib', p, 'aria-label="Modifier la note"')}</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(notesPh()[p])}</p></div>` : btn('noteph', I.edit + 'Noter comment prendre cette photo', 'b l', p)}${navigator.mediaDevices?.getUserMedia ? btn('viseur', I.cam + `<span>${ici ? 'Reprendre la photo de ce mois' : 'Prendre la photo de ' + nomMois(moisIci()).split(' ')[0]}</span>`, 'b r l', p) : ''}<label class="b" style="cursor:pointer;font-size:16px">${I.cam}<span>Choisir une photo existante</span><input type="file" accept="image/*" data-p="corps" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>${l.length ? btn('supphoto', I.bin + `Supprimer ${nomMois(B0)}`, 'b l', B0) : ''}</div><p class="mut pt" style="margin-top:12px">Ces photos restent dans ton espace privé : elles ne vont ni dans le fil, ni sur ta fiche.</p>`;
   },
+  hevy(f) {
+    if (f.fait) return tete('Import terminé') + `<p>${pl(f.fait, 'séance importée', 'séances importées')}. Elles sont dans ton historique, tes statistiques et tes records, pas dans le fil.</p><div style="margin-top:16px">${btn('ferme', 'Fermer', 'b r l')}</div>`;
+    if (f.n != null) return tete('Import en cours') + `<p role="status">${f.n} sur ${f.r.res.length} séances…</p><p class="mut pt" style="margin-top:8px">Garde l’app ouverte.</p>`;
+    if (!f.r) return tete('Importer depuis Hevy') + `<p>Dans Hevy : Profil, Réglages, Exporter les données, puis choisis le fichier CSV ici.</p><p class="mut pt" style="margin:8px 0 16px">Les séances iront dans ton historique et tes records, sans apparaître dans le fil.</p><label class="b r l fichier" style="font-size:16px">Choisir le fichier<input type="file" accept=".csv,text/csv" data-p="hevy"></label>`;
+    const { res, inconnus, series, deja } = f.r, ic = Object.entries(inconnus), d = res.length ? [res[0].v.ts, res.at(-1).v.ts].map(t => new Date(t).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })) : [];
+    return tete('Importer depuis Hevy') + `<div class="w2" style="margin:8px 0 14px">${stat([[res.length, 'séances'], [series, 'séries']])}</div>${res.length ? `<p>De ${d[0]} à ${d[1]}.</p>` : ''}${deja ? `<p class="pt" style="margin-top:8px">${pl(deja, 'séance est déjà importée', 'séances sont déjà importées')} : elle${deja > 1 ? 's seront remplacées' : ' sera remplacée'}, sans doublon.</p>` : ''}${ic.length ? `<p class="pt" style="margin-top:8px"><b>Non reconnus, ignorés :</b> ${ic.map(([t, n]) => `${esc(t)} (${n})`).join(', ')}.</p>` : ''}<div class="col" style="margin-top:16px">${res.length ? btn('hevyok', `Importer ${pl(res.length, 'séance')}`, 'b r l') : ''}${btn('ferme', 'Annuler', 'b l')}</div>`;
+  },
   mens() { const d = mens().at(-1)?.v || {}; return tete('Mensurations') + `<p class="mut pt" style="margin-bottom:12px">En centimètres. Remplis seulement ce que tu mesures, les valeurs proposées sont les dernières.</p><div class="regl">${MENS.map(([k, n]) => `<label>${n}<input id="m-${k}" inputmode="decimal" placeholder="${d[k] ? nf(d[k]) : '—'}"></label>`).join('')}</div><div style="margin-top:16px">${btn('mensok', 'Enregistrer', 'b r l')}</div>`; },
   mensv({ m: k }) { const h = mensDe(k), n = MENS.find(x => x[0] === k)[1]; return tete(n) + (h.length > 1 ? courbe(h, 'cm') : '') + `<ul class="li">${h.slice().reverse().slice(0, 40).map(([d, v]) => `<li class="row sp" style="padding:10px 0"><span>${quand(d).split(',')[0]}</span><b>${nf(v)} cm</b></li>`).join('')}</ul>`; },
   notex({ id }) { return tete('Note') + `<label>${EX[id].nom}<textarea id="notetxt" maxlength="500" style="min-height:120px" placeholder="Réglage du siège, prise, point à surveiller">${esc(avis(id).note || '')}</textarea></label><p class="mut pt" style="margin:8px 0 14px">Elle s’affiche à chaque fois que tu fais cet exercice. Toi seul la vois.</p>${btn('notexok', 'Enregistrer', 'b r l', id)}`; },
@@ -676,7 +741,7 @@ function rendre(sens) {
 let attente = 0;
 function rafraichir() { // données reçues : ne jamais effacer une saisie en cours
   if (!D.pret) return; clearTimeout(attente);
-  attente = setTimeout(() => { const a = document.activeElement; if (gl || gc || glisse || a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) || feuille && /fiche|nomw|outil|aligne|corps|note|ecrire|detail|colleth|ech|apres|mens/.test(feuille.k)) return rafraichir(); if (recap && $('#mot')) recap.mot = $('#mot').value; rendre(); }, 250);
+  attente = setTimeout(() => { const a = document.activeElement; if (gl || gc || glisse || a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) || feuille && /fiche|nomw|outil|aligne|corps|note|ecrire|detail|colleth|ech|apres|mens|hevy/.test(feuille.k)) return rafraichir(); if (recap && $('#mot')) recap.mot = $('#mot').value; rendre(); }, 250);
 }
 function toast(t) { const p = $('#pose'); p.innerHTML = `<div id="toast" role="status">${esc(t)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => p.innerHTML = '', 2600); }
 function celebrer() { const d = document.createElement('div'); d.className = 'bravo'; d.innerHTML = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" stroke="none"/><path d="M29 52l15 15 28-31"/></svg>'; document.body.append(d); setTimeout(() => d.remove(), 1150); }
@@ -776,6 +841,7 @@ const A = {
   outon(v) { majPriv({ perso: perso().map(p => p.id === v ? { ...p, on: p.on ? 0 : 1 } : p) }); rendre(); }, outsup(v) { majPriv({ perso: perso().filter(p => p.id !== v) }); rendre(); toast('Outil supprimé'); },
   mus(v) { U.mus = U.mus.includes(v) ? U.mus.filter(x => x !== v) : [...U.mus, v]; U.toutes = false; rendre(); document.querySelector(`.choix [data-v="${v}"]`)?.focus({ preventScroll: true }); }, musz() { U.mus = []; rendre(); }, toutes() { U.toutes = !U.toutes; rendre(); },
 
+  async hevyok() { const f = feuille, l = f.r.res; f.n = 0; rendre(); for (const { id, v } of l) { await ecrire(chemin.sea(id), v); f.n++; if (feuille === f && (f.n % 5 === 0 || f.n === l.length)) rendre(); } f.fait = l.length; if (feuille === f) rendre(); },
   mens: () => ouvrir('mens'), mensv: v => ouvrir('mensv', { m: v }),
   mensok() { const v = {}; for (const [k] of MENS) { const x = num($('#m-' + k).value); if (x >= 5 && x <= 250) v[k] = Math.round(x * 10) / 10; } if (!Object.keys(v).length) return toast('Entre au moins une mesure, en cm'); document.activeElement?.blur(); majPriv({ mens: [...mens(), { d: Date.now(), v }].slice(-300) }); feuille = null; rendre(); toast('Mesures enregistrées'); },
   mensann() { majPriv({ mens: mens().slice(0, -1) }); rendre(); toast('Dernière saisie annulée'); },
@@ -795,6 +861,9 @@ const A = {
   'r+'(v) { // le nouveau repos vaut pour toutes les séries suivantes de l'exercice
     const x = sess.exos.find(y => y.id === (sess.rx || sess.exos[sess.i].id)); if (x) { x.repos = Math.max(15, x.repos + +v); toast(`Repos de ${hms(x.repos)} pour cet exercice`); }
     sess.fin += v * 1000; sess.tot = Math.max(sess.tot, (sess.fin - Date.now()) / 1000); garder(); rendre(); }, rstop() { sess.fin = 0; garder(); rendre(); },
+  prise(v) { const [i, p] = v.split(' '); sess.exos[i].id = p; sess.mt = 0; garder(); rendre(); },
+  prisew(v) { const [i, p] = v.split(' '), w = feuille.retour.w; w.exos[i].id = p; w.mod = 1; feuille.id = p; rendre(); },
+  aprise(v) { const [i, p] = v.split(' '); feuille.w.exos[i].id = p; gardeA(feuille); rendre(); },
   swap(v) { const [ou, i] = v.split(' '); ouvrir('swap', { ou, i: +i, retour: feuille }); }, swapf(v) { feuille.f = v; rendre(); },
   swapok(v) {
     const { ou, i, retour } = feuille, l = cible(), x = l[i];
@@ -868,7 +937,7 @@ function saisirA(i, j, c, v) { const l = feuille.w.exos[i].sets, av = l[j][c]; l
 function saisir(i, c, v) { const l = sess.exos[sess.i].sets, av = l[i][c]; l[i][c] = v; for (let j = i + 1; j < l.length; j++) if (!l[j].ok && l[j][c] === av) l[j][c] = v; garder(); } // la charge suit sur les séries restantes
 function partagePoids() { const p = profil(), a = D.ath[D.me]; if (!a) return; const { taille, poids, ...r } = a; ecrire(chemin.prof(), p.visible ? { ...r, taille: p.taille || null, poids: (p.pesees || []).at(-1)?.k || null } : r); }
 
-document.addEventListener('click', e => { if (e.target.id === 'sh' && !/fiche|aligne|ecrire|notex|^mens$/.test(feuille?.k) && !feuille?.w?.mod && !feuille?.retour?.w?.mod) return A.ferme(); const b = e.target.closest('[data-a]'); if (b && b.dataset.a && !b.disabled) A[b.dataset.a](b.dataset.v); });
+document.addEventListener('click', e => { if (e.target.id === 'sh' && !/fiche|aligne|ecrire|notex|^mens$|hevy/.test(feuille?.k) && !feuille?.w?.mod && !feuille?.retour?.w?.mod) return A.ferme(); const b = e.target.closest('[data-a]'); if (b && b.dataset.a && !b.disabled) A[b.dataset.a](b.dataset.v); });
 document.addEventListener('keydown', e => { const m = e.target.closest?.('.choix [data-a=mus]'); if (m && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); A.mus(m.dataset.v); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && feuille && D.ath[D.me]?.pseudo) A.ferme(); });
 document.addEventListener('focusin', e => { if (e.target.dataset.s || e.target.dataset.x) e.target.select(); });
@@ -889,6 +958,7 @@ document.addEventListener('change', async e => {
   else if (d.x) { if (t.value.trim()) fixer(feuille.i, d.x, num(t.value)); setTimeout(() => { if (feuille?.k !== 'exo' || document.activeElement?.dataset.x) return; rendre(); }, 60); }
   else if (d.c === 'repos') { majPriv({ repos: +t.value || null }); toast('Réglage enregistré'); } else if (d.c === 'son') majPriv({ muet: !t.checked }); else if (d.c === 'pdc') { U.pdc = t.checked; rendre(); } else if (d.c === 'rep') { changerRepos(+t.value); t.blur(); rendre(); } else if (d.c === 'favs') { U.favs = t.checked; rendre(); } else if (d.c === 'tous') { U.tousExos = t.checked; rendre(); }
   else if (d.c === 'moa' || d.c === 'mob') { feuille[d.c.slice(-1)] = t.value; t.blur(); rendre(); }
+  else if (d.p === 'hevy' && t.files[0]) { try { feuille.r = lireHevy(await t.files[0].text()); } catch { toast('Ce fichier n’est pas un export Hevy'); } rendre(); }
   else if (d.p === 'corps' && t.files[0]) { try { await ouvrirPhoto(t.files[0], feuille.p); } catch { toast('Cette photo n’a pas pu être lue'); } }
   else if (d.p && t.files[0]) {
     toast('Envoi de la photo…'); if (recap) recap.mot = $('#mot')?.value || '';
