@@ -303,7 +303,8 @@ const V = {
   },
   suivi() {
     const P = periode(U.mois), Q = periode(U.mois - 1), l = entre(P.a, P.b), m = parMuscle(l.flatMap(s => s.exos)), mx = Math.max(1, ...Object.values(m)), prec = entre(Q.a, Math.min(Q.b, Q.a + P.c - P.a));
-    const ids = [...new Set(seances().flatMap(s => s.exos.filter(x => x.sets.length).map(x => x.id)))].filter(i => EX[i]);
+    const ids = [...new Set(seances().flatMap(s => s.exos.filter(x => x.sets.length).map(x => x.id)))].filter(i => EX[i]), nbF = Object.fromEntries(ids.map(i => [i, histo(i).length])), trex = ls.get('trex') || 'nb';
+    if (trex === 'nb') ids.sort((a, b) => nbF[b] - nbF[a]); // à égalité, le plus récent d'abord (ordre d'origine)
     const plein = seances().length;
     return disposer('suivi', {
       titre: '<h1>Suivi</h1>', periode: segm('per', U.per, [[7, '7 jours'], [30, 'Mois'], [365, 'Année']]), chiffres: `<div class="tri3 lie" style="--p:${{ 7: 16.7, 30: 50, 365: 83.3 }[U.per]}%">${(() => {
@@ -313,7 +314,7 @@ const V = {
       photos: `<h2>Photos de suivi</h2><p class="mut pt">${maj1(nomMois(moisIci()))}, visibles par toi seul.</p><div class="poses">${POSES.map(([k, n]) => { const m = moisIci(), ok = corpsIdx()[m]?.[k], u = ok ? vuePhoto(m, k) : ''; return btn('pose', `<span class="mini3">${u ? `<img src="${u}" alt="">` : ok ? '' : I.cam}</span><span>${n}</span>`, '', k, `aria-label="${n}, ${ok ? 'photo du mois faite' : 'photo du mois à faire'}"`); }).join('')}</div>`,
       calendrier: calVu(),
       barres: plein ? `<h2>Séries par groupe musculaire</h2>${roue(parGroupe(l.flatMap(s => s.exos)), parGroupe(prec.flatMap(s => s.exos)))}<p class="mut pt">${prec.length ? `En pointillés, ${{ 7: 'les 7 jours', 30: 'le mois', 365: 'l’année' }[U.per]} d’avant${U.mois || U.per === 7 ? '' : ', au même stade'}. ` : ''}Un muscle secondaire compte pour une demi-série.</p><details><summary style="min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer">Détail muscle par muscle</summary>${Object.keys(MUSCLES).sort((a, b) => (m[b] || 0) - (m[a] || 0)).map(k => `<div class="bar"><span>${MUSCLES[k]}</span><i style="width:${(m[k] || 0) / mx * 100}%"></i><em>${nf(m[k] || 0)}</em></div>`).join('')}</details>` : '',
-      exercices: plein ? `<h2>Exercices</h2><ul class="li">${ids.map(i => { const h = histo(i), b = meilleur(h); return `<li>${btn('perf', `${schema(i)}<span class="g1"><h3>${EX[i].nom}</h3><span class="mut pt">Fait ${h.length} fois<br>Dernière : ${txt(i, top1(i, h[0].sets))}</span></span><span style="text-align:right"><b class="n" style="font-size:24px">${b.k ? nf(b.k, 2) + ' kg' : b.r + (EX[i].mode === 'temps' ? ' s' : ' reps')}</b><br><span class="mut pt">record</span></span>`, 'it', i)}</li>`; }).join('')}</ul>` : '',
+      exercices: plein ? `<h2>Exercices</h2><div style="margin:10px 0 4px">${segm('trex', trex, [['nb', 'Les plus faits'], ['rec', 'Récents']])}</div><ul class="li">${ids.map(i => { const h = histo(i), b = meilleur(h); return `<li>${btn('perf', `${schema(i)}<span class="g1"><h3>${EX[i].nom}</h3><span class="mut pt">Fait ${h.length} fois<br>Dernière : ${txt(i, top1(i, h[0].sets))}</span></span><span style="text-align:right"><b class="n" style="font-size:24px">${b.k ? nf(b.k, 2) + ' kg' : b.r + (EX[i].mode === 'temps' ? ' s' : ' reps')}</b><br><span class="mut pt">record</span></span>`, 'it', i)}</li>`; }).join('')}</ul>` : '',
       apres: plein ? `<div class="row sp" style="margin-top:26px"><h2>Historique</h2>${btn('apres', I.plus + 'Ajouter', 'b')}</div><ul class="li">${seances().slice(0, 60).map(s => `<li>${btn('detail', `<span class="g1"><h3>${esc(s.nom)}</h3><span class="mut pt">${quand(s.ts)}</span></span><span class="mut pt" style="text-align:right">${duree(s.dur)}<br>${tonnes(vol(s))}</span>${I.right}`, 'it', D.me + '/' + s.id)}</li>`).join('')}</ul>` : `<h2>Rien à suivre pour l’instant</h2><p class="mut" style="margin:8px 0 16px">Termine une séance : records, charges et répartition par muscle se rempliront tout seuls.</p>${btn('tab', 'Choisir une séance', 'b r', 'entrainement')}`
     });
   },
@@ -842,6 +843,7 @@ const A = {
   mus(v) { U.mus = U.mus.includes(v) ? U.mus.filter(x => x !== v) : [...U.mus, v]; U.toutes = false; rendre(); document.querySelector(`.choix [data-v="${v}"]`)?.focus({ preventScroll: true }); }, musz() { U.mus = []; rendre(); }, toutes() { U.toutes = !U.toutes; rendre(); },
 
   async hevyok() { const f = feuille, l = f.r.res; f.n = 0; rendre(); for (const { id, v } of l) { await ecrire(chemin.sea(id), v); f.n++; if (feuille === f && (f.n % 5 === 0 || f.n === l.length)) rendre(); } f.fait = l.length; if (feuille === f) rendre(); },
+  trex(v) { ls.set('trex', v); rendre(); },
   mens: () => ouvrir('mens'), mensv: v => ouvrir('mensv', { m: v }),
   mensok() { const v = {}; for (const [k] of MENS) { const x = num($('#m-' + k).value); if (x >= 5 && x <= 250) v[k] = Math.round(x * 10) / 10; } if (!Object.keys(v).length) return toast('Entre au moins une mesure, en cm'); document.activeElement?.blur(); majPriv({ mens: [...mens(), { d: Date.now(), v }].slice(-300) }); feuille = null; rendre(); toast('Mesures enregistrées'); },
   mensann() { majPriv({ mens: mens().slice(0, -1) }); rendre(); toast('Dernière saisie annulée'); },
