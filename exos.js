@@ -384,6 +384,17 @@ const PRESETS = [
   exos: l.split(' ').map(x => { const [i, n] = x.split(':'), e = EX[i]; return { id: i, n: +n, reps: id === 'force' ? 5 : e.reps, kg: null, repos: id === 'force' ? 180 : e.repos }; })
 }));
 
+/* HIIT prêts : effort / repos en secondes, tours, pause entre les tours */
+const HIITS = [
+  ['doux', 'HIIT découverte', 'Pour commencer, autant de repos que d’effort', [30, 30, 3, 60], 'jumping_jack squat_pdc pompes_inclinees pont_fessier grimpeur'],
+  ['tabata', 'Tabata', 'Très court, très intense', [20, 10, 4, 0], 'burpees squat_saute grimpeur jumping_jack'],
+  ['complet', 'Corps entier', 'Jambes, haut du corps et abdos', [40, 20, 3, 60], 'squat_saute pompes grimpeur fentes_sautees dips_chaise crunch'],
+  ['silence', 'Sans saut', 'Pour ne pas déranger les voisins', [40, 20, 3, 60], 'squat_pdc pompes pont_fessier grimpeur superman planche'],
+  ['jambes', 'Jambes et fessiers', 'Ça va brûler', [40, 20, 4, 60], 'squat_saute fentes_sautees pont_fessier squat_sumo chaise'],
+  ['abdos', 'Abdos', 'Court, à ajouter en fin de séance', [30, 15, 3, 30], 'grimpeur crunch planche crunch_inverse']
+].map(([id, nom, desc, [w, r, t, p], l]) => ({ id: 'h_' + id, nom, desc, hiit: { w, r, t, p }, exos: l.split(' ') }));
+const HIIT_ZONES = [['squat_pdc', 'squat_saute', 'fentes_sautees', 'squat_sumo', 'pont_fessier', 'chaise'], ['pompes', 'pompes_inclinees', 'dips_chaise', 'pompes_piquees', 'superman'], ['crunch', 'planche', 'crunch_inverse'], ['burpees', 'jumping_jack', 'grimpeur', 'swing', 'saut_caisse']]; // jambes, haut, abdos, cardio
+
 /* ---------- Schémas ---------- */
 const L = { torse: 32, bras: 16, avb: 15.5, cuisse: 23, jambe: 23 };
 function ik(ax, ay, bx, by, l1, l2, s) { // articulation entre a et b, et extrémité ramenée à portée
