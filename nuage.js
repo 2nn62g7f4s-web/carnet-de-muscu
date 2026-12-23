@@ -1,7 +1,7 @@
 /* Comptes, chiffrement, synchronisation. L'app (app.js) ne parle qu'à window.nuage.
    Tout est chiffré sur le téléphone (AES-GCM 256) avant l'envoi :
    - clé personnelle : poids, réglages, photos de suivi. Elle ne sort jamais en clair du téléphone.
-   - clé du groupe : séances, messages, commentaires, photos du fil. Transmise par le lien d'invitation.
+   - clé du groupe : séances (y compris celles déposées pour un partenaire), messages, commentaires, photos du fil. Transmise par le lien d'invitation.
    Le mot de passe n'est jamais envoyé : le serveur ne reçoit qu'une valeur dérivée, inutilisable pour déchiffrer. */
 {
 const S = crypto.subtle, te = new TextEncoder(), td = new TextDecoder(), ITER = 600000;
